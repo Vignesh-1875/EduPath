@@ -1,0 +1,325 @@
+{
+  "info": {
+    "_postman_id": "ae47ac35-8447-4689-a333-ea70266559ce",
+    "name": "EduPath AI Backend - End-to-End QA",
+    "description": "Executable contract checks for every implemented EduPath route. Run in collection order with the matching Local QA environment. The registration request creates a unique test account; data is persisted by the selected backend database. The collection tests HTTP contracts and workflow behavior but does not assert that a configured external LLM was used. See POSTMAN_TESTING.md for request bodies, response contracts, Mongo/LLM test status, and safe usage.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000" }
+  ],
+  "item": [
+    {
+      "name": "System",
+      "item": [
+        {
+          "name": "GET /",
+          "request": { "method": "GET", "url": "{{base_url}}/", "description": "Public. No body. Expected 200: {name, version, docs}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('root response contract', function () { pm.expect(body).to.have.property('name', 'EduPath AI API'); pm.expect(body).to.have.property('version'); pm.expect(body).to.have.property('docs', '/docs'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /health",
+          "request": { "method": "GET", "url": "{{base_url}}/health", "description": "Public. No body. Expected 200: {status: ok|degraded, database: mongodb|memory|disconnected}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('health response contract', function () { pm.expect(body.status).to.be.oneOf(['ok', 'degraded']); pm.expect(body.database).to.be.oneOf(['mongodb', 'memory', 'disconnected']); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "POST /api/auth/register",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+            "pm.environment.set('test_email', 'postman-' + Date.now() + '@example.com');"
+          ] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+            "const body = pm.response.json();",
+            "pm.test('token and public user fields', function () { pm.expect(body.access_token).to.be.a('string').and.not.empty; pm.expect(body.token_type).to.eql('bearer'); pm.expect(body.user).to.include.all.keys('id', 'name', 'email'); pm.expect(body.user.email).to.eql(pm.environment.get('test_email')); pm.expect(body).not.to.have.property('hashed_password'); });",
+            "pm.environment.set('token', body.access_token); pm.environment.set('user_id', body.user.id);"
+          ] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\":\"Postman QA Learner\",\"email\":\"{{test_email}}\",\"password\":\"{{test_password}}\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/register", "description": "Public. JSON body: name (1-100 chars), valid email, password (8-128 chars). Returns 201 {access_token, token_type, user:{id,name,email}}. Test saves token and user_id." }
+        },
+        {
+          "name": "POST /api/auth/register - duplicate email error",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\":\"Duplicate\",\"email\":\"{{test_email}}\",\"password\":\"{{test_password}}\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/register", "description": "Negative case. Reuses the account created above. Expected 409 {detail:string}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 409 duplicate conflict', function () { pm.response.to.have.status(409); });",
+            "const body = pm.response.json();",
+            "pm.test('error response contract', function () { pm.expect(body.detail).to.be.a('string'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /api/auth/login",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"email\":\"{{test_email}}\",\"password\":\"{{test_password}}\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login", "description": "Public. JSON body: valid email and password (1-128 chars). Returns 200 {access_token,token_type,user:{id,name,email}}. Test refreshes token and user_id." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('login response structure', function () { pm.expect(body.access_token).to.be.a('string').and.not.empty; pm.expect(body.token_type).to.eql('bearer'); pm.expect(body.user).to.include.all.keys('id', 'name', 'email'); });",
+            "pm.environment.set('token', body.access_token); pm.environment.set('user_id', body.user.id);"
+          ] } }]
+        },
+        {
+          "name": "GET /api/auth/me",
+          "request": { "method": "GET", "url": "{{base_url}}/api/auth/me", "description": "Bearer token required. No body. Returns 200 {id,name,email} for authenticated user." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('authenticated identity matches saved user', function () { pm.expect(body).to.include.all.keys('id', 'name', 'email'); pm.expect(body.id).to.eql(pm.environment.get('user_id')); });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/profile - missing bearer token",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{base_url}}/api/profile", "description": "Negative auth test. No body or Authorization header. Expected 401 {detail:string}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 401 without auth', function () { pm.response.to.have.status(401); });",
+            "pm.test('safe auth error body', function () { pm.expect(pm.response.json().detail).to.be.a('string'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /api/auth/register - validation error",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\":\"Invalid\",\"email\":\"not-an-email\",\"password\":\"tiny\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/register", "description": "Negative validation test. Invalid email and too-short password. Expected 422 {detail:[{loc,msg,type,...}]}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 422 validation error', function () { pm.response.to.have.status(422); });",
+            "pm.test('validation detail is an array', function () { pm.expect(pm.response.json().detail).to.be.an('array').that.is.not.empty; });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Learner Profile",
+      "item": [
+        {
+          "name": "POST /api/profile",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\":\"Postman QA Learner\",\"email\":\"{{test_email}}\",\"current_skills\":[\"Python\"],\"experience_level\":\"beginner\",\"education_background\":\"Self-taught\",\"target_career\":\"Backend Developer\",\"learning_goals\":[\"Build and test REST APIs\"],\"study_hours_per_day\":1.5,\"preferred_learning_style\":\"hands-on\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/profile", "description": "Bearer required. Exact ProfileInput fields: name, email, current_skills[], experience_level, education_background, target_career, learning_goals[], study_hours_per_day (0.25-16), preferred_learning_style. Returns 201 with those fields plus user_id." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+            "const body = pm.response.json();",
+            "pm.test('profile required response fields', function () { pm.expect(body).to.include.all.keys('user_id','name','email','current_skills','experience_level','education_background','target_career','learning_goals','study_hours_per_day','preferred_learning_style'); pm.expect(body.user_id).to.eql(pm.environment.get('user_id')); });"
+          ] } }]
+        },
+        {
+          "name": "POST /api/profile - duplicate creation conflict",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\":\"Postman QA Learner\",\"email\":\"{{test_email}}\",\"current_skills\":[\"Python\"],\"experience_level\":\"beginner\",\"education_background\":\"Self-taught\",\"target_career\":\"Backend Developer\",\"learning_goals\":[\"Build and test REST APIs\"],\"study_hours_per_day\":1.5,\"preferred_learning_style\":\"hands-on\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/profile", "description": "Negative case: profile already exists for this user. Expected 409 {detail:string}; use PUT to update." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 409 duplicate profile', function () { pm.response.to.have.status(409); });",
+            "pm.test('conflict error shape', function () { pm.expect(pm.response.json().detail).to.be.a('string'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/profile",
+          "request": { "method": "GET", "url": "{{base_url}}/api/profile", "description": "Bearer required. No body. Returns 200 persisted profile with user_id, name, email, skills, experience_level, education_background, target_career, goals, study_hours_per_day and preferred_learning_style." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('profile persisted', function () { pm.expect(body.user_id).to.eql(pm.environment.get('user_id')); pm.expect(body.email).to.eql(pm.environment.get('test_email')); pm.expect(body.target_career).to.eql('Backend Developer'); pm.expect(body.current_skills).to.include('Python'); });"
+          ] } }]
+        },
+        {
+          "name": "PUT /api/profile",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\":\"Postman QA Learner\",\"email\":\"{{test_email}}\",\"current_skills\":[\"Python\",\"Git\"],\"experience_level\":\"beginner\",\"education_background\":\"Self-taught\",\"target_career\":\"Backend Developer\",\"learning_goals\":[\"Build and test REST APIs\"],\"study_hours_per_day\":2,\"preferred_learning_style\":\"hands-on\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/profile", "description": "Bearer required. Full ProfileInput body (PUT is not partial). Returns 200 updated profile." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('profile update persisted', function () { pm.expect(body.current_skills).to.include('Git'); pm.expect(body.study_hours_per_day).to.eql(2); pm.expect(body.user_id).to.eql(pm.environment.get('user_id')); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Skill Gap Analysis",
+      "item": [
+        {
+          "name": "POST /api/skills/analyze",
+          "request": { "method": "POST", "url": "{{base_url}}/api/skills/analyze", "description": "Bearer required. No body. Requires a profile. Returns 200 {target_career,existing_skills,missing_skills:[{skill,priority,explanation}],skill_proficiency:[{skill,level,evidence}],recommended_learning_order,rubric_source,assumption,rubric_supported}. Persists the analysis." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('skill-gap output structure', function () { pm.expect(body.target_career).to.eql('Backend Developer'); pm.expect(body.existing_skills).to.be.an('array'); pm.expect(body.missing_skills).to.be.an('array'); pm.expect(body.skill_proficiency).to.be.an('array'); pm.expect(body.recommended_learning_order).to.be.an('array'); pm.expect(body).to.have.property('rubric_supported', true); });",
+            "pm.test('each gap includes explanation and priority', function () { body.missing_skills.forEach(function (gap) { pm.expect(gap).to.include.all.keys('skill','priority','explanation'); }); });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/skills/gaps",
+          "request": { "method": "GET", "url": "{{base_url}}/api/skills/gaps", "description": "Bearer required. No body. Returns the latest persisted analysis; before analysis it returns {items:[]}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('latest persisted skill gap is returned', function () { pm.expect(body.target_career).to.eql('Backend Developer'); pm.expect(body).to.have.property('missing_skills').that.is.an('array'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Roadmap",
+      "item": [
+        {
+          "name": "POST /api/roadmap/generate",
+          "request": { "method": "POST", "url": "{{base_url}}/api/roadmap/generate", "description": "Bearer required. No body. Requires a profile. Runs LangGraph profile -> skill-gap -> planner -> practice -> save. Returns 201 {id,user_id,target_career,estimated_completion_weeks,weekly_roadmap,tasks,status,generation_note,practice_pack}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+            "const body = pm.response.json();",
+            "pm.test('roadmap response and task contract', function () { pm.expect(body).to.include.all.keys('id','user_id','target_career','estimated_completion_weeks','weekly_roadmap','tasks','status','generation_note'); pm.expect(body.user_id).to.eql(pm.environment.get('user_id')); pm.expect(body.tasks).to.be.an('array').that.is.not.empty; body.tasks.forEach(function (task) { pm.expect(task).to.include.all.keys('id','title','description','skill_category','difficulty','estimated_duration_hours','resource_links','completion_status','week','day','objective','practice_exercise'); task.resource_links.forEach(function (link) { pm.expect(link.url).to.match(/^https:\\/\\//); }); }); });",
+            "pm.environment.set('roadmap_id', body.id); pm.environment.set('task_id', body.tasks[0].id);"
+          ] } }]
+        },
+        {
+          "name": "GET /api/roadmap",
+          "request": { "method": "GET", "url": "{{base_url}}/api/roadmap", "description": "Bearer required. No body. Returns 200 {items:[owned roadmaps]}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('roadmap list contains newly persisted roadmap', function () { pm.expect(body.items).to.be.an('array'); pm.expect(body.items.some(function (item) { return item.id === pm.environment.get('roadmap_id'); })).to.eql(true); });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/roadmap/{roadmap_id}",
+          "request": { "method": "GET", "url": "{{base_url}}/api/roadmap/{{roadmap_id}}", "description": "Bearer required. No body. Returns 200 owned roadmap; unknown or another user's roadmap returns 404 {detail}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('roadmap identifier and task list', function () { pm.expect(body.id).to.eql(pm.environment.get('roadmap_id')); pm.expect(body.tasks).to.be.an('array'); });"
+          ] } }]
+        },
+        {
+          "name": "PUT /api/roadmap/task/{task_id}/complete",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"completed\":true,\"reflection\":\"Completed through the Postman workflow\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/roadmap/task/{{task_id}}/complete", "description": "Bearer required. JSON body {completed:boolean, reflection?:string max 1000}. Returns 200 roadmap; completion is persisted and a progress record is added." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('task completion persisted', function () { const task = body.tasks.find(function (item) { return item.id === pm.environment.get('task_id'); }); pm.expect(task).to.exist; pm.expect(task.completion_status).to.eql('completed'); pm.expect(task.reflection).to.eql('Completed through the Postman workflow'); });"
+          ] } }]
+        },
+        {
+          "name": "GET roadmap after completion",
+          "request": { "method": "GET", "url": "{{base_url}}/api/roadmap/{{roadmap_id}}", "description": "Persistence assertion for the previous completion update. Returns 200 updated owned roadmap." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('completed task survives reread', function () { const task = body.tasks.find(function (item) { return item.id === pm.environment.get('task_id'); }); pm.expect(task.completion_status).to.eql('completed'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Assessment",
+      "item": [
+        {
+          "name": "POST /api/assessment/generate",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"skill_categories\":[\"python\"],\"question_count\":2,\"roadmap_id\":\"{{roadmap_id}}\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/assessment/generate", "description": "Bearer required. JSON body: skill_categories[] (max 20, optional), question_count (1-20, default 5), roadmap_id (optional owned roadmap ID). Returns 201 {id,questions:[id,prompt,question_type,options,skill_category,difficulty,evaluation_criteria],score_percent,weak_concepts}. Expected answers are intentionally not returned." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+            "const body = pm.response.json();",
+            "pm.test('assessment response omits answer key', function () { pm.expect(body.id).to.be.a('string'); pm.expect(body.questions).to.be.an('array').with.lengthOf(2); body.questions.forEach(function (question) { pm.expect(question).to.include.all.keys('id','prompt','question_type','options','skill_category','difficulty','evaluation_criteria'); pm.expect(question).not.to.have.property('expected_answer'); }); });",
+            "pm.environment.set('assessment_id', body.id); pm.environment.set('assessment_to_preserve', body.id);"
+          ] } }]
+        },
+        {
+          "name": "POST /api/assessment/submit - low score adaptive branch",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"assessment_id\":\"{{assessment_id}}\",\"answers\":{}}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/assessment/submit", "description": "Bearer required. JSON body {assessment_id:string,answers:{question_id:string}}. Empty answers intentionally exercise <50% remedial routing. Returns 200 {assessment:{id,questions,score_percent,weak_concepts},updated_roadmap:null|roadmap}. Existing completed tasks and assessment records must remain." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('low score and remedial graph output', function () { pm.expect(body.assessment.id).to.eql(pm.environment.get('assessment_to_preserve')); pm.expect(body.assessment.score_percent).to.be.below(50); pm.expect(body.assessment.weak_concepts).to.be.an('array').that.is.not.empty; pm.expect(body.updated_roadmap).to.be.an('object'); pm.expect(body.updated_roadmap.generation_note).to.include('remedial'); });",
+            "pm.test('completed task retained by adaptive roadmap', function () { const task = body.updated_roadmap.tasks.find(function (item) { return item.id === pm.environment.get('task_id'); }); pm.expect(task).to.exist; pm.expect(task.completion_status).to.eql('completed'); pm.expect(body.updated_roadmap.tasks.some(function (item) { return item.title.indexOf('Review and practice') === 0; })).to.eql(true); });"
+          ] } }]
+        },
+        {
+          "name": "POST /api/assessment/generate - second historical record",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"skill_categories\":[\"sql\"],\"question_count\":1,\"roadmap_id\":\"{{roadmap_id}}\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/assessment/generate", "description": "Creates another owned assessment to verify that previous submitted assessment history is retained. Expected 201." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+            "const body = pm.response.json();",
+            "pm.test('second assessment has an independent id', function () { pm.expect(body.id).to.be.a('string'); pm.expect(body.id).not.to.eql(pm.environment.get('assessment_to_preserve')); });",
+            "pm.environment.set('second_assessment_id', body.id);"
+          ] } }]
+        },
+        {
+          "name": "GET /api/assessment/history",
+          "request": { "method": "GET", "url": "{{base_url}}/api/assessment/history", "description": "Bearer required. No body. Returns 200 {items:[assessment summaries]} with no expected answers. Verify previously submitted assessment and newly created assessment both persist." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('both assessment records remain in history', function () { pm.expect(body.items).to.be.an('array'); const ids = body.items.map(function (item) { return item.id; }); pm.expect(ids).to.include(pm.environment.get('assessment_to_preserve')); pm.expect(ids).to.include(pm.environment.get('second_assessment_id')); body.items.forEach(function (item) { item.questions.forEach(function (question) { pm.expect(question).not.to.have.property('expected_answer'); }); }); });"
+          ] } }]
+        },
+        {
+          "name": "POST /api/assessment/submit - duplicate submission error",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"assessment_id\":\"{{assessment_to_preserve}}\",\"answers\":{\"not-a-question\":\"answer\"}}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/assessment/submit", "description": "Negative case: the first assessment was already submitted. Expected 409 {detail:string}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('duplicate submission status 409', function () { pm.response.to.have.status(409); });",
+            "pm.test('safe conflict body', function () { pm.expect(pm.response.json().detail).to.be.a('string'); });"
+          ] } }]
+        }
+        ,
+        {
+          "name": "POST /api/assessment/submit - unknown question error",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"assessment_id\":\"{{second_assessment_id}}\",\"answers\":{\"not-a-question\":\"answer\"}}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/assessment/submit", "description": "Negative input validation using the unsubmitted second assessment. Expected 422 {detail:string}; it must not submit or mutate that assessment." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 422 unknown question', function () { pm.response.to.have.status(422); });",
+            "pm.test('safe validation error body', function () { pm.expect(pm.response.json().detail).to.be.a('string'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Progress",
+      "item": [
+        {
+          "name": "GET /api/progress/dashboard",
+          "request": { "method": "GET", "url": "{{base_url}}/api/progress/dashboard", "description": "Bearer required. No body. Returns 200 {completed_tasks,pending_tasks,assessment_count,average_assessment_score,learning_days,recent_activity}." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('progress dashboard structure and completed task persisted', function () { pm.expect(body).to.include.all.keys('completed_tasks','pending_tasks','assessment_count','average_assessment_score','learning_days','recent_activity'); pm.expect(body.completed_tasks).to.be.at.least(1); pm.expect(body.assessment_count).to.be.at.least(1); pm.expect(body.recent_activity).to.be.an('array'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/progress/history",
+          "request": { "method": "GET", "url": "{{base_url}}/api/progress/history", "description": "Bearer required. No body. Returns 200 {items:[progress records]}, including task completion and assessment submission events." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('task and assessment activity persisted', function () { pm.expect(body.items).to.be.an('array'); pm.expect(body.items.some(function (item) { return item.event_type === 'task_completed' && item.task_id === pm.environment.get('task_id'); })).to.eql(true); pm.expect(body.items.some(function (item) { return item.event_type === 'assessment_submitted' && item.assessment_id === pm.environment.get('assessment_to_preserve'); })).to.eql(true); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "AI Mentor",
+      "item": [
+        {
+          "name": "POST /api/chat",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"message\":\"Based on my current roadmap and assessment, what should I focus on next?\"}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/chat", "description": "Bearer required. JSON body {message:string, length 1-4000}. Returns 200 {answer,created_at}. This response may be fallback text when LLM_API_KEY is unset; it is not proof of a real LLM call." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('mentor response structure', function () { pm.expect(body.answer).to.be.a('string').and.not.empty; pm.expect(body.created_at).to.be.a('string').and.not.empty; });"
+          ] } }]
+        },
+        {
+          "name": "GET /api/chat/history",
+          "request": { "method": "GET", "url": "{{base_url}}/api/chat/history", "description": "Bearer required. No body. Returns 200 {items:[{message,answer,created_at,updated_at}]} for the authenticated user." },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('mentor exchange persisted', function () { pm.expect(body.items).to.be.an('array').that.is.not.empty; pm.expect(body.items[body.items.length - 1]).to.include.all.keys('message','answer','created_at'); pm.expect(body.items[body.items.length - 1].message).to.include('current roadmap'); });"
+          ] } }]
+        }
+      ]
+    }
+  ]
+}
